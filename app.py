@@ -416,7 +416,13 @@ def assign_and_track(drones, targets):
 # MAP RENDERING
 # ----------------------------------------------------------------------------
 def build_map(show_history=False):
-    m = folium.Map(location=SITE_CENTER, zoom_start=16, tiles="CartoDB dark_matter")
+    # NOTE: "CartoDB dark_matter" tiles are fetched from an external CDN.
+    # Combined with a fast auto-rerun loop, the map iframe was being torn
+    # down and rebuilt faster than those tiles could load, so the map
+    # frequently appeared blank/unclear. Using the built-in OpenStreetMap
+    # tile source (bundled with folium, no extra external dependency) plus
+    # throttled rebuilds (see render loop below) fixes this.
+    m = folium.Map(location=SITE_CENTER, zoom_start=16, tiles="OpenStreetMap")
 
     # protected assets
     random.seed(42)
@@ -700,8 +706,17 @@ def main():
     with tab_map:
         col_map, col_feed = st.columns([2.3, 1])
         with col_map:
-            m = build_map(show_history=show_history)
-            st_folium(m, width=None, height=560, returned_objects=[], key="mainmap")
+            # Throttle map rebuilds to ~1 per second. Rebuilding the Folium
+            # map (and its embedded Leaflet iframe) on every 50ms simulation
+            # tick gave the map no time to actually paint in the browser,
+            # which is what made it look blank/unclear. The rest of the
+            # dashboard (KPIs, feed, tables) still updates every tick.
+            last_map_build = st.session_state.get("last_map_build_time", 0)
+            if (now - last_map_build) > 1.0 or "cached_map" not in st.session_state:
+                st.session_state.cached_map = build_map(show_history=show_history)
+                st.session_state.last_map_build_time = now
+            st_folium(st.session_state.cached_map, width=None, height=560,
+                      returned_objects=[], key="mainmap")
             st.caption("🟩 low risk · 🟨 medium risk · 🟥 high risk target · "
                        "🟠 drone icon = active security alert on that UAV · red dashed line = GNSS spoof offset")
         with col_feed:

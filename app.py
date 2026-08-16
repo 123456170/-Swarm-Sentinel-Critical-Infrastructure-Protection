@@ -501,14 +501,27 @@ def sidebar_controls():
         log_event("INFO", "SYSTEM", f"Swarm resized to {n} UAVs.")
 
     st.sidebar.subheader("🔴 Red-Team Injection")
+    # NOTE: both selectboxes below are bound to session_state via `key=`.
+    # Without a stable key, Streamlit's rapid auto-rerun loop (used for the
+    # live map) can re-instantiate these widgets from their default index
+    # on some reruns, causing the attack scenario to visually flicker back
+    # to "None" every few frames. Binding to `key` makes Streamlit treat
+    # the widget's value as persistent session state across reruns, so a
+    # selection stays selected until the user changes it.
     attack = st.sidebar.selectbox(
         "Attack scenario", ["None", "GPS Spoofing", "RF Jamming"],
-        index=["None", "GPS Spoofing", "RF Jamming"].index(st.session_state.attack_mode),
+        key="attack_mode_widget",
     )
+
+    drone_ids = [d.id for d in st.session_state.drones]
+    if st.session_state.get("attack_target_drone") not in drone_ids:
+        st.session_state.attack_target_drone = drone_ids[0] if drone_ids else None
+
     if attack != "None":
-        drone_ids = [d.id for d in st.session_state.drones]
-        target_drone = st.sidebar.selectbox("Target UAV", drone_ids)
-        st.session_state.attack_target_drone = target_drone
+        target_drone = st.sidebar.selectbox(
+            "Target UAV", drone_ids, key="attack_target_drone",
+        )
+
     if attack != st.session_state.attack_mode:
         st.session_state.attack_mode = attack
         if attack == "None":
